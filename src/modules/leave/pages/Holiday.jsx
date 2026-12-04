@@ -236,7 +236,7 @@ const BulkModal = ({ isOpen, onClose, onSubmit, onCsvSubmit, loading }) => {
 };
 
 // ── Yearly Calendar Component ──────────────────────────────────────────────────
-const YearlyCalendar = ({ year, holidays }) => {
+const YearlyCalendar = ({ year, holidays, onEdit, onDelete }) => {
     const months = Array.from({ length: 12 }, (_, i) => {
         const date = new Date(year, i, 1);
         return {
@@ -281,9 +281,27 @@ const YearlyCalendar = ({ year, holidays }) => {
                                 classes += isToday ? "bg-gray-900 text-white font-bold shadow-md " : "text-gray-600 hover:bg-gray-100 ";
                             }
 
+                            const handleHolidayClick = async () => {
+                                if (!h || (!onEdit && !onDelete)) return;
+                                const res = await Swal.fire({
+                                    title: h.name,
+                                    html: `<p class="text-sm text-gray-600">${h.date} • <span style="text-transform:capitalize">${h.type || ""}</span></p>${h.description ? `<p class="text-xs text-gray-500 mt-1">${h.description}</p>` : ""}`,
+                                    showConfirmButton: Boolean(onEdit),
+                                    confirmButtonText: "Edit",
+                                    confirmButtonColor: "#2563eb",
+                                    showDenyButton: Boolean(onDelete),
+                                    denyButtonText: "Delete",
+                                    denyButtonColor: "#dc2626",
+                                    showCancelButton: true,
+                                    cancelButtonText: "Close",
+                                });
+                                if (res.isConfirmed && onEdit) onEdit(h);
+                                else if (res.isDenied && onDelete) onDelete(h._id);
+                            };
+
                             return (
                                 <div key={day} className="relative group">
-                                    <div className={classes}>{day}</div>
+                                    <div onClick={handleHolidayClick} className={classes}>{day}</div>
                                     {h && (
                                         <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block w-max max-w-[150px] z-10">
                                             <div className="bg-gray-900 text-white text-[10px] rounded px-2 py-1 shadow-xl leading-tight">
@@ -547,7 +565,12 @@ const Holiday = () => {
 
             {/* Table or Calendar View */}
             {viewMode === "calendar" ? (
-                <YearlyCalendar year={year} holidays={filtered} />
+                <YearlyCalendar
+                    year={year}
+                    holidays={filtered}
+                    onEdit={can("UPDATE_HOLIDAY") ? (h) => setModal(h) : null}
+                    onDelete={can("DELETE_HOLIDAY") ? handleDelete : null}
+                />
             ) : (
                 <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto shadow-sm">
                     <table className="w-full text-sm">
