@@ -297,11 +297,12 @@ const ApplyLeaveTab = ({ onApplied }) => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!form.leaveTypeId || !form.fromDate || !form.toDate || !form.reason.trim())
+        const effectiveToDate = form.isHalfDay ? form.fromDate : form.toDate;
+        if (!form.leaveTypeId || !form.fromDate || !effectiveToDate || !form.reason.trim())
             return toast.error("Please fill all required fields");
         try {
             setLoading(true);
-            await applyLeave({ ...form, fromDate: toLocalDateStr(form.fromDate), toDate: toLocalDateStr(form.toDate) });
+            await applyLeave({ ...form, fromDate: toLocalDateStr(form.fromDate), toDate: toLocalDateStr(effectiveToDate) });
             toast.success("Leave applied successfully!");
             onApplied();
         } catch (e) {
@@ -350,7 +351,11 @@ const ApplyLeaveTab = ({ onApplied }) => {
                     </div>
 
                     <div className="flex items-center gap-2">
-                        <input type="checkbox" id="halfDay" checked={form.isHalfDay} onChange={e => set("isHalfDay", e.target.checked)}
+                        <input type="checkbox" id="halfDay" checked={form.isHalfDay}
+                            onChange={e => {
+                                const checked = e.target.checked;
+                                setForm(f => ({ ...f, isHalfDay: checked, toDate: checked ? f.fromDate : f.toDate }));
+                            }}
                             className="w-4 h-4 text-blue-600 border-gray-300 rounded" />
                         <label htmlFor="halfDay" className="text-sm text-gray-700">Half Day Leave</label>
                     </div>
@@ -369,7 +374,13 @@ const ApplyLeaveTab = ({ onApplied }) => {
                         <div>
                             <label className="block text-sm font-medium text-gray-700 mb-1">From Date <span className="text-red-500">*</span></label>
                             <DatePicker selected={form.fromDate}
-                                onChange={d => { set("fromDate", d); if (form.toDate && d > form.toDate) set("toDate", null); }}
+                                onChange={d => {
+                                    setForm(f => ({
+                                        ...f,
+                                        fromDate: d,
+                                        toDate: f.isHalfDay ? d : (f.toDate && d > f.toDate ? null : f.toDate),
+                                    }));
+                                }}
                                 className={inputCls} dateFormat="yyyy-MM-dd" placeholderText="Select date"
                                 minDate={new Date()} filterDate={filterDate} dayClassName={dayClassName} />
                         </div>
