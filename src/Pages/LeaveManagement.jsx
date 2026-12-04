@@ -185,6 +185,11 @@ const MyLeavesTab = ({ year }) => {
                                                 Half Day · {leave.halfDayType === "first_half" ? "1st" : "2nd"}
                                             </span>
                                         )}
+                                        {!leave.isHalfDay && leave.halfDayDates?.length > 0 && leave.halfDayDates.map(hd => (
+                                            <span key={hd.date} className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-50 text-purple-600 border border-purple-200">
+                                                {hd.date} · {hd.halfDayType === "first_half" ? "1st Half" : "2nd Half"}
+                                            </span>
+                                        ))}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-4 text-sm text-gray-500 mb-1">
                                         <span className="flex items-center gap-1"><Calendar size={13} /> {leave.fromDate} → {leave.toDate}</span>
@@ -227,6 +232,8 @@ const ApplyLeaveTab = ({ onApplied }) => {
     const [loading, setLoading] = useState(false);
     const [dayCount, setDayCount] = useState(null);
     const [breakdown, setBreakdown] = useState(null);
+    const [workingDates, setWorkingDates] = useState([]);
+    const [halfDayMap, setHalfDayMap] = useState({});
 
     useEffect(() => {
         const year = new Date().getFullYear();
@@ -276,24 +283,58 @@ const ApplyLeaveTab = ({ onApplied }) => {
     };
 
     useEffect(() => {
-        if (form.isHalfDay) { setDayCount(0.5); setBreakdown(null); return; }
-        if (!form.fromDate || !form.toDate) { setDayCount(null); setBreakdown(null); return; }
+        if (form.isHalfDay) {
+            setWorkingDates([]);
+            setHalfDayMap({});
+            setDayCount(0.5);
+            setBreakdown(null);
+            return;
+        }
+        if (!form.fromDate || !form.toDate) {
+            setWorkingDates([]);
+            setHalfDayMap({});
+            setDayCount(null);
+            setBreakdown(null);
+            return;
+        }
         const from = new Date(form.fromDate.getFullYear(), form.fromDate.getMonth(), form.fromDate.getDate());
         const to   = new Date(form.toDate.getFullYear(),   form.toDate.getMonth(),   form.toDate.getDate());
-        if (to < from) { setDayCount(0); setBreakdown(null); return; }
+        if (to < from) {
+            setWorkingDates([]);
+            setHalfDayMap({});
+            setDayCount(0);
+            setBreakdown(null);
+            return;
+        }
         let total = 0, working = 0, weekends = 0, holidayDays = 0;
+        const dates = [];
         const cur = new Date(from);
         while (cur <= to) {
             total++;
             const d = cur.getDay(), ds = toLocalDateStr(cur);
             if (d === 0 || d === 6) weekends++;
             else if (holidays.some(h => h.date === ds)) holidayDays++;
-            else working++;
+            else {
+                working++;
+                dates.push(ds);
+            }
             cur.setDate(cur.getDate() + 1);
         }
-        setDayCount(working);
+        setWorkingDates(dates);
+        setHalfDayMap(prev => {
+            const next = {};
+            dates.forEach(d => { if (prev[d]) next[d] = prev[d]; });
+            return next;
+        });
         setBreakdown({ total, working, weekends, holidayDays });
     }, [form.fromDate, form.toDate, form.isHalfDay, holidays]);
+
+    useEffect(() => {
+        if (form.isHalfDay) { setDayCount(0.5); return; }
+        if (!breakdown) { setDayCount(null); return; }
+        const halfCount = Object.keys(halfDayMap).length;
+        setDayCount(Math.max(0, breakdown.working - halfCount * 0.5));
+    }, [form.isHalfDay, breakdown, halfDayMap]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -302,7 +343,15 @@ const ApplyLeaveTab = ({ onApplied }) => {
             return toast.error("Please fill all required fields");
         try {
             setLoading(true);
-            await applyLeave({ ...form, fromDate: toLocalDateStr(form.fromDate), toDate: toLocalDateStr(effectiveToDate) });
+            const halfDayDates = form.isHalfDay
+                ? []
+                : Object.entries(halfDayMap).map(([date, halfDayType]) => ({ date, halfDayType }));
+            await applyLeave({
+                ...form,
+                fromDate: toLocalDateStr(form.fromDate),
+                toDate: toLocalDateStr(effectiveToDate),
+                halfDayDates,
+            });
             toast.success("Leave applied successfully!");
             onApplied();
         } catch (e) {
@@ -411,6 +460,43 @@ const ApplyLeaveTab = ({ onApplied }) => {
                                     )}
                                 </>
                             )}
+                        </div>
+                    )}
+
+                    {!form.isHalfDay && workingDates.length > 1 && (
+                        <div className="rounded-lg border border-gray-200 bg-gray-50 p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs font-semibold text-gray-700">
+                                    Customize Half Days (Optional)
+                                </span>
+                                <span className="text-[11px] text-gray-500">
+                                    Choose any date for First / Second Half
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                                {workingDates.map(ds => (
+                                    <div key={ds} className="flex items-center justify-between gap-2 bg-white border border-gray-200 rounded-md px-2.5 py-1.5">
+                                        <span className="text-xs font-medium text-gray-700">{ds}</span>
+                                        <select
+                                            value={halfDayMap[ds] || "full"}
+                                            onChange={e => {
+                                                const val = e.target.value;
+                                                setHalfDayMap(prev => {
+                                                    const next = { ...prev };
+                                                    if (val === "full") delete next[ds];
+                                                    else next[ds] = val;
+                                                    return next;
+                                                });
+                                            }}
+                                            className="text-xs border border-gray-300 rounded px-2 py-1 bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-500"
+                                        >
+                                            <option value="full">Full Day</option>
+                                            <option value="first_half">First Half (0.5)</option>
+                                            <option value="second_half">Second Half (0.5)</option>
+                                        </select>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     )}
 
@@ -612,6 +698,11 @@ const TeamLeavesTab = ({ year, isAdmin, canApprove, canReject, highlightLeaveId,
                                                     Half Day
                                                 </span>
                                             )}
+                                            {!leave.isHalfDay && leave.halfDayDates?.length > 0 && leave.halfDayDates.map(hd => (
+                                                <span key={hd.date} className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-600 border border-purple-200 leading-none">
+                                                    {hd.date} ({hd.halfDayType === "first_half" ? "1st Half" : "2nd Half"})
+                                                </span>
+                                            ))}
                                         </div>
                                     </div>
                                 </div>
